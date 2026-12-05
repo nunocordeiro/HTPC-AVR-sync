@@ -13,6 +13,8 @@ namespace HTPCAVRVolume.AVRDevices
             _IP = IP;
         }
 
+        public bool? IsPoweredOn => null;
+
         public void VolUp()                    { SendCmd("ssp.vol.up"); }
         public void VolDown()                  { SendCmd("ssp.vol.down"); }
         public void ToggleMute()               { SendCmd("ssp.mute.toggle"); }

@@ -20,6 +20,17 @@ namespace HTPCAVRVolume.AVRDevices
         // Tracked state
         private volatile bool _muted     = false;
         private volatile bool _connected = false;
+        // Tracked main-zone power state: -1 = unknown, 0 = off/standby, 1 = on
+        private volatile int  _mainZoneState = -1;
+
+        public bool? IsPoweredOn
+        {
+            get
+            {
+                int s = _mainZoneState;
+                return s < 0 ? (bool?)null : s == 1;
+            }
+        }
         private volatile bool _disposed  = false;
         private volatile bool _sending      = false;
         private volatile bool _flushPending = false;
@@ -56,6 +67,7 @@ namespace HTPCAVRVolume.AVRDevices
         {
             if (_disposed) return;
             int myGen = Interlocked.Increment(ref _connectionGeneration);
+            _mainZoneState = -1;
             try
             {
                 _client?.Close();
@@ -77,14 +89,16 @@ namespace HTPCAVRVolume.AVRDevices
                 _readerThread.Start();
 
                 // Keep-alive every 60 s to prevent the Denon's NIC from entering
-                // deep sleep and dropping the HDMI handshake.
+                // deep sleep and dropping the HDMI handshake, and to keep Main Zone
+                // power state synced.
                 _keepAliveTimer?.Dispose();
                 _keepAliveTimer = new System.Threading.Timer(
-                    _ => TrySend("PW?"), null, 60_000, 60_000);
+                    _ => TrySend("ZM?"), null, 60_000, 60_000);
 
                 // Query initial state — feedback accepted immediately (no recent user input)
                 TrySend("MV?");
                 TrySend("MU?");
+                TrySend("ZM?");
 
                 StatusChanged?.Invoke("AVR connected");
             }
@@ -139,6 +153,7 @@ namespace HTPCAVRVolume.AVRDevices
             // Disposed, or a newer connection already replaced this one.
             if (_disposed || myGen != _connectionGeneration) return;
             _connected = false;
+            _mainZoneState = -1;
             Logger.Log($"AVR disconnected: {reason}");
             StatusChanged?.Invoke($"AVR disconnected: {reason}");
             ScheduleReconnect();
@@ -149,6 +164,7 @@ namespace HTPCAVRVolume.AVRDevices
         private void DropConnection()
         {
             _connected = false;
+            _mainZoneState = -1;
             try { _stream?.Close(); } catch { }
         }
 
@@ -188,6 +204,8 @@ namespace HTPCAVRVolume.AVRDevices
             }
             else if (line == "MUON")  { _muted = true;  }
             else if (line == "MUOFF") { _muted = false; }
+            else if (line == "ZMON")  { _mainZoneState = 1; }
+            else if (line == "ZMOFF" || line == "PWSTANDBY") { _mainZoneState = 0; }
         }
 
         // ── IAVRDevice ────────────────────────────────────────────────────────
@@ -248,8 +266,12 @@ namespace HTPCAVRVolume.AVRDevices
         }
 
         public void ToggleMute() => SendCmd(_muted ? "MUOFF" : "MUON");
-        public void PowerOn()    => SendCmd("PWON");
-        public void PowerOff()   => SendCmd("PWSTANDBY");
+        // Main Zone power commands (ZMON/ZMOFF) rather than system-wide PWON/PWSTANDBY:
+        // on multi-zone Denon/Marantz receivers PWON can also wake Zone 2 (triggering an
+        // HDMI re-handshake if Main Zone is already on) or wake Zone 2 without Main Zone,
+        // while ZMOFF puts the receiver into standby when no other zone is active.
+        public void PowerOn()    => SendCmd("ZMON");
+        public void PowerOff()   => SendCmd("ZMOFF");
 
         // ── Helpers ───────────────────────────────────────────────────────────
 
@@ -277,7 +299,7 @@ namespace HTPCAVRVolume.AVRDevices
         private void TrySend(string cmd)
         {
             if (!_connected) return;
-            // A failed write (e.g. the keep-alive PW? after the AVR vanished without
+            // A failed write (e.g. the keep-alive ZM? after the AVR vanished without
             // closing the socket) means the connection is dead: drop it so the
             // reader reconnects, instead of silently writing into a dead socket.
             try { SendCmd(cmd); }

@@ -140,7 +140,8 @@ namespace HTPCAVRVolume
             {
                 // Timeout, refused, no route, malformed response. Never silently
                 // equated to "off" any more -- the caller decides after N of these.
-                Logger.Log($"TVMonitor: probe failed - {ex.GetType().Name}: {ex.Message}");
+                string detail = ex.InnerException != null ? $" ({ex.InnerException.GetType().Name}: {ex.InnerException.Message})" : "";
+                Logger.Log($"TVMonitor: probe failed - {ex.GetType().Name}: {ex.Message}{detail}");
                 return TVProbe.Unreachable;
             }
         }

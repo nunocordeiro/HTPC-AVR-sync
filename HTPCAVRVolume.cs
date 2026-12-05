@@ -21,7 +21,7 @@ namespace HTPCAVRVolume
         private KeyboardHook hookVolDown;
         private KeyboardHook hookToggleMute;
 
-        private AVRDevices.IAVRDevice _AVR;
+        private volatile AVRDevices.IAVRDevice _AVR;
         private AudioDeviceMonitor _audioMonitor;
         private TVMonitor _tvMonitor;
         private VolumeOSD _volumeOSD;
@@ -182,20 +182,46 @@ namespace HTPCAVRVolume
 
         private void OnTVTurnedOn(object sender, EventArgs e)
         {
+            UpdateTVStatus("On");
+            var avr = _AVR;
+            if (avr == null) return;
+
+            if (avr.IsPoweredOn == true)
+            {
+                AppendLog("TV turned on — AVR already on, skipping PowerOn");
+                return;
+            }
+
             // Feature 5: TV wakes first; wait 2 s before powering on the AVR so
             // the GPU sees the TV's EDID before the AVR comes online, preventing
             // Windows from falling back to a generic 1024x768 resolution.
             AppendLog("TV turned on — powering on AVR in 2 s");
-            var avr = _AVR;
-            Task.Delay(2000).ContinueWith(_ => SendAVRCommand(() => avr.PowerOn()));
-            UpdateTVStatus("On");
+            Task.Delay(2000).ContinueWith(_ =>
+            {
+                if (IsDisposed || avr != _AVR) return;
+                if (avr.IsPoweredOn == true)
+                {
+                    AppendLog("AVR already on — skipping delayed PowerOn");
+                    return;
+                }
+                SendAVRCommand(() => avr.PowerOn());
+            });
         }
 
         private void OnTVTurnedOff(object sender, EventArgs e)
         {
-            AppendLog("TV turned off — sending PowerOff to AVR");
-            SendAVRCommand(() => _AVR.PowerOff());
             UpdateTVStatus("Off / Standby");
+            var avr = _AVR;
+            if (avr == null) return;
+
+            if (avr.IsPoweredOn == false)
+            {
+                AppendLog("TV turned off — AVR already off, skipping PowerOff");
+                return;
+            }
+
+            AppendLog("TV turned off — sending PowerOff to AVR");
+            SendAVRCommand(() => avr.PowerOff());
         }
 
         private void UpdateTVStatus(string status)
