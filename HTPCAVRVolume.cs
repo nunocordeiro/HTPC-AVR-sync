@@ -28,6 +28,7 @@ namespace HTPCAVRVolume
         private AudioKeepAlive _keepAlive;
         private string _avrAudioDeviceId;   // resolved device ID for the AVR audio endpoint
         private PotPlayerPassthrough _potPlayerSync;
+        private GameAudioFormat _gameAudio;
         private bool _loadingConfig;
 
         public HTPCAVRVolume()
@@ -131,6 +132,7 @@ namespace HTPCAVRVolume
                 string tvIp    = null;
                 bool keepAlive = false;
                 bool potPlayerSync = false;
+                bool gameAudio = false;
                 for (int i = 1; i < lines.Length; i++)
                 {
                     int eq = lines[i].IndexOf('=');
@@ -147,15 +149,18 @@ namespace HTPCAVRVolume
                     if (key == "TVIP")      tvIp    = val;
                     if (key == "KeepAlive") keepAlive = val == "1";
                     if (key == "PotPlayerSync") potPlayerSync = val == "1";
+                    if (key == "GameAudioSwitch") gameAudio = val == "1";
                 }
 
                 if (tvIp != null) tbTVIP.Text = tvIp;
                 chkKeepAlive.Checked = keepAlive;
                 _loadingConfig = true;
                 chkPotPlayerSync.Checked = potPlayerSync;
+                chkGameAudio.Checked = gameAudio;
                 _loadingConfig = false;
                 StartAudioMonitoring(audioDeviceId, audioDeviceName);
                 ApplyPotPlayerSync();
+                ApplyGameAudio();
                 StartTVMonitoring(tvIp);
                 return true;
             }
@@ -336,6 +341,7 @@ namespace HTPCAVRVolume
 
                 StartKeepAliveIfEnabled();
                 _potPlayerSync?.RequestSync();
+                _gameAudio?.RequestSync();
                 Logger.Log("OnAVRBecameActive: done");
             }
             catch (Exception ex)
@@ -353,6 +359,7 @@ namespace HTPCAVRVolume
                 StopKeepAlive();
                 UpdateAudioStatus("Inactive (hotkeys paused)");
                 _potPlayerSync?.RequestSync();
+                _gameAudio?.RequestSync();
                 Logger.Log("OnAVRBecameInactive: done");
             }
             catch (Exception ex)
@@ -416,6 +423,35 @@ namespace HTPCAVRVolume
             else
             {
                 _potPlayerSync?.SetEnabled(false);
+            }
+        }
+
+        // ── Game audio switch (opt-in): 2-channel on the desktop, surround while a Steam game runs ──
+
+        private void ChkGameAudio_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_loadingConfig) return;
+            SetConfigValue("GameAudioSwitch", chkGameAudio.Checked ? "1" : "0");
+            ApplyGameAudio();
+        }
+
+        private void ApplyGameAudio()
+        {
+            if (chkGameAudio.Checked)
+            {
+                if (_gameAudio == null)
+                {
+                    string statePath = Path.Combine(Path.GetDirectoryName(_configPath), "HTPCAVRVolumeGameAudio.txt");
+                    _gameAudio = new GameAudioFormat(() => _avrAudioDeviceId, IsAVROutputActive, AppendLog, statePath);
+                }
+                if (_audioMonitor == null)
+                    AppendLog("Game audio switch needs the AVR audio device: click Save while the AVR is the default output");
+                _gameAudio.SetEnabled(true);
+                _gameAudio.RequestSync();
+            }
+            else
+            {
+                _gameAudio?.SetEnabled(false);
             }
         }
 
@@ -568,7 +604,8 @@ namespace HTPCAVRVolume
                     + "\r\nAudioDevice=" + audioVal
                     + "\r\nTVIP=" + tbTVIP.Text.Trim()
                     + "\r\nKeepAlive=" + (chkKeepAlive.Checked ? "1" : "0")
-                    + "\r\nPotPlayerSync=" + (chkPotPlayerSync.Checked ? "1" : "0");
+                    + "\r\nPotPlayerSync=" + (chkPotPlayerSync.Checked ? "1" : "0")
+                    + "\r\nGameAudioSwitch=" + (chkGameAudio.Checked ? "1" : "0");
                 File.WriteAllText(_configPath, configText);
                 Logger.Log($"Saved audio device: {audioVal}");
                 LoadDevice();
@@ -673,6 +710,7 @@ namespace HTPCAVRVolume
         {
             _tvMonitor?.Dispose();
             _potPlayerSync?.Dispose();
+            _gameAudio?.Dispose();
             _audioMonitor?.Dispose();
             (_AVR as IDisposable)?.Dispose();
             _volumeOSD?.Dispose();

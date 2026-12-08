@@ -16,6 +16,7 @@ When you use audio bit-streaming (Dolby TrueHD, DTS-HD, Atmos, etc.), Windows' o
 - **Mute sync** — mute state is queried from the AVR before each toggle, so it stays in sync even if you mute from the AVR's own remote
 - **Keep audio device alive** — optional checkbox opens a silent background audio stream on the AVR endpoint, preventing Windows from power-gating the driver between playback sessions; exclusive-mode apps (bit-streaming players) are detected and the stream yields automatically, then re-opens when the app is done
 - **PotPlayer pass-through sync** — optional checkbox (off by default): PotPlayer bit-streams to the AVR but decodes to PCM on headphones or any other output, so a Dolby/DTS bitstream never reaches a device that cannot decode it. See [PotPlayer pass-through sync](#potplayer-pass-through-sync)
+- **Stereo desktop, surround games** — optional checkbox (off by default): the AVR output is 2-channel on the desktop, so the AVR's own upmixer (Dolby Surround, Neural:X) handles browsers, music and stereo videos, and switches to 7.1 (or Dolby Atmos for Home Theater) while a Steam game runs. See [Stereo desktop, surround games](#stereo-desktop-surround-games)
 - **Graceful error handling** — failed commands are logged in the UI; a tray alert only fires after 30 seconds of continuous failures
 
 ## Supported AVRs
@@ -55,6 +56,18 @@ Things to know:
 - Nothing is polled. The app reacts to the default-output change it already tracks, to a change notification on PotPlayer's settings key, and to PotPlayer exiting.
 - Un-ticking the option puts the learned switches back (once PotPlayer is closed) and then leaves PotPlayer alone.
 - Scope: the 64-bit PotPlayer with settings in the registry (`HKCU\Software\DAUM\PotPlayerMini64\Settings`, values with `Spdif` in the name). The 32-bit build and INI-file (portable) setups are not handled. The learned state is kept in `HTPCAVRVolumePotPlayer.txt` next to the exe.
+
+## Stereo desktop, surround games
+
+An AVR can only upmix what arrives as 2-channel. If Windows is set to 7.1 (or Dolby Atmos for Home Theater), every browser or music app reaches the AVR as a multichannel stream with only the front pair filled, so the AVR plays it from the fronts and its upmixer never engages. Set Windows to stereo and games are mixed down to stereo instead. Tick **Stereo desktop, surround while a Steam game runs** and the app switches the AVR output's format for you (the same setting as Sound settings → your AVR → Output → Format):
+
+- **No game running** → 2-channel PCM, 16-bit 48 kHz. Set the AVR's sound mode for 2-channel input to its upmixer once; it remembers the mode per input.
+- **A Steam game running and the AVR is the default output** → 7.1 PCM (16-bit 48 kHz). Edit `HTPCAVRVolumeGameAudio.txt` next to the exe to `GameFormat=atmos` for Dolby Atmos for Home Theater instead (needs Dolby Access set up for your AVR).
+- **Headphones or any other output** are never touched. A game played on headphones leaves the AVR output at 2-channel.
+- "A game is running" means Steam's `HKCU\Software\Valve\Steam` `RunningAppID` is non-zero while Steam runs. Nothing is polled: the app reacts to a change notification on that key and to the default-output change it already tracks.
+- The format is only written when the wanted format changes (a game starts or exits, the AVR becomes or stops being the default output), so a format you pick by hand stays until the next such change. If the endpoint refuses the change (e.g. a player holds it in exclusive mode), the app retries a few times.
+- Games read the output format when they start their audio, and the switch happens as Steam launches the game, so the game normally starts in 7.1. On a Denon AVC-X3800H the AVR re-locks to the new format in under a second.
+- Un-ticking the option leaves the format as it is.
 
 ## Adding a new AVR
 
@@ -98,4 +111,5 @@ The following was built on top of that foundation:
 - **PotPlayer pass-through sync** (v3.3, opt-in) — PotPlayer's pass-through switches follow the default output: on for the AVR, off (PCM) for everything else; event-driven, and it only writes while PotPlayer is closed. v3.3 also stops the automatic device-GUID update from dropping the *Keep audio device alive* setting from the config file
 - **Safer Save** (v3.4) — Save asks before replacing the saved AVR output with a different default device (*Yes* = use it, *No* = keep the AVR and save the other settings, *Cancel*), and keeps the saved device when there is no default output at all. Also fixes the device-name lookup, which failed on 64-bit Windows: Save stored a blank name, so the find-by-name recovery after Windows renumbers the AVR endpoint never had anything to match. A config saved without a name gets it filled in at the next start
 - **Main Zone power sync & state tracking** (v3.5) — Denon/Marantz power sync now tracks Main Zone power state (`ZMON` / `ZMOFF` / `PWSTANDBY`) and skips redundant PowerOn/PowerOff commands when the AVR is already in the target state (checked both immediately and after the 2-second TV-wake delay). Also switches from system-wide `PWON`/`PWSTANDBY` to Main Zone `ZMON`/`ZMOFF`, so TV wake-up no longer turns on Zone 2 or forces an HDMI re-handshake when Main Zone is already on
+- **Stereo desktop, surround games** (v3.6, opt-in) — the AVR output is 2-channel PCM on the desktop, so the AVR's own upmixer handles stereo sources, and 7.1 PCM (or Dolby Atmos for Home Theater) while a Steam game runs and the AVR is the default output; event-driven (Steam's `RunningAppID` registry value), headphones untouched
 - **Log rotation and trimming** — the log file is rotated to a `.bak` on startup if it exceeds 200 KB; a mid-session trim kicks in every 500 log writes and keeps only the most recent 1,000 lines if the file grows past 500 KB, so the log never grows unbounded even during weeks-long sessions
