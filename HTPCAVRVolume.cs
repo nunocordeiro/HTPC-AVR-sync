@@ -29,6 +29,8 @@ namespace HTPCAVRVolume
         private string _avrAudioDeviceId;   // resolved device ID for the AVR audio endpoint
         private PotPlayerPassthrough _potPlayerSync;
         private GameAudioFormat _gameAudio;
+        private ToolStripMenuItem _miSurround;
+        private string _audioStatus = "";
         private bool _loadingConfig;
 
         public HTPCAVRVolume()
@@ -41,7 +43,38 @@ namespace HTPCAVRVolume
             Text = $"HTPC-AVR-sync v{version}";
 
             _volumeOSD = new VolumeOSD();
+            BuildTrayMenu();
         }
+
+        // Right-click menu on the tray icon. The manual surround override lives here because the app
+        // normally sits minimised in the tray.
+        private void BuildTrayMenu()
+        {
+            var menu = new ContextMenuStrip();
+            _miSurround = new ToolStripMenuItem("Surround now (non-Steam game, DTS film)") { CheckOnClick = true };
+            _miSurround.CheckedChanged += (s, e) => SetSurroundOverride(_miSurround.Checked);
+            menu.Items.Add(_miSurround);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Open", null, (s, e) => { Show(); WindowState = FormWindowState.Normal; });
+            menu.Opening += (s, e) => { _miSurround.Enabled = _gameAudio != null && chkGameAudio.Checked; };
+            notifyIcon.ContextMenuStrip = menu;
+        }
+
+        private void SetSurroundOverride(bool on)
+        {
+            if (_gameAudio == null || !chkGameAudio.Checked) return;
+            _gameAudio.SetForceSurround(on);
+            AppendLog(on ? "Surround override ON - AVR output stays in the game format until switched off or the TV turns off"
+                         : "Surround override OFF");
+            UpdateSurroundTip();
+        }
+
+        private void ClearSurroundOverride()
+        {
+            if (_miSurround != null && _miSurround.Checked) _miSurround.Checked = false;   // fires SetSurroundOverride(false)
+        }
+
+        private void UpdateSurroundTip() => UpdateAudioStatus(_audioStatus);
 
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "HTPCAVRVolume";
@@ -216,6 +249,7 @@ namespace HTPCAVRVolume
         private void OnTVTurnedOff(object sender, EventArgs e)
         {
             UpdateTVStatus("Off / Standby");
+            ClearSurroundOverride();
             var avr = _AVR;
             if (avr == null) return;
 
@@ -451,6 +485,7 @@ namespace HTPCAVRVolume
             }
             else
             {
+                ClearSurroundOverride();
                 _gameAudio?.SetEnabled(false);
             }
         }
@@ -467,8 +502,9 @@ namespace HTPCAVRVolume
 
         private void UpdateAudioStatus(string status)
         {
+            _audioStatus = status;
             lblAudioStatus.Text = "Audio: " + status;
-            string tip = "HTPC-AVR-sync - " + status;
+            string tip = "HTPC-AVR-sync - " + status + (_miSurround != null && _miSurround.Checked ? " - surround" : "");
             notifyIcon.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
         }
 

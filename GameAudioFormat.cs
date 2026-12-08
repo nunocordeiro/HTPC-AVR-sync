@@ -65,6 +65,7 @@ namespace HTPCAVRVolume
         private ManualResetEvent _watcherStop;
 
         private bool _enabled;
+        private bool _force;                     // manual "surround now" (non-Steam game, DTS film)
         private bool _disposed;
         private Target? _lastWanted;
         private int _retries;
@@ -86,6 +87,7 @@ namespace HTPCAVRVolume
             {
                 if (_disposed || enabled == _enabled) return;
                 _enabled = enabled;
+                _force = false;
                 _lastWanted = null;                  // apply once on switch-on
                 if (!enabled)
                 {
@@ -94,6 +96,20 @@ namespace HTPCAVRVolume
                     _log("Game audio switch off - the AVR output format is left as it is");
                     return;
                 }
+            }
+            RequestSync();
+        }
+
+        /// <summary>
+        /// Manual override: the game format while the AVR is the default output, game or not.
+        /// Not persisted; the caller clears it (TV off, un-ticked).
+        /// </summary>
+        public void SetForceSurround(bool force)
+        {
+            lock (_lock)
+            {
+                if (_disposed || !_enabled || force == _force) return;
+                _force = force;
             }
             RequestSync();
         }
@@ -122,11 +138,13 @@ namespace HTPCAVRVolume
 
                     int appId = RunningSteamAppId();
                     Target gameTarget = ReadGameTarget();
-                    Target wanted = (appId != 0 && active.Value) ? gameTarget : Target.Stereo;
+                    bool surround = appId != 0 || _force;
+                    Target wanted = (surround && active.Value) ? gameTarget : Target.Stereo;
                     if (_lastWanted == wanted) return;
 
-                    string why = appId != 0
-                        ? (active.Value ? "Steam game " + appId + " running" : "Steam game running, AVR not the default output")
+                    string reason = _force ? "surround override" : "Steam game " + appId + " running";
+                    string why = surround
+                        ? (active.Value ? reason : reason + ", AVR not the default output")
                         : "no game running";
 
                     if (CurrentMatches(id, wanted))
