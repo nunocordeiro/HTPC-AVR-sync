@@ -33,7 +33,7 @@ namespace HTPCAVRVolume
         public const string DefaultSettingsKey = @"Software\DAUM\PotPlayerMini64\Settings";
         public const string DefaultProcessName = "PotPlayerMini64";
 
-        private const string FlagMarker = "Spdif";   // Ac3Spdif_new, Eac3Spdif, TrueHDSpdif, ...
+        public const string DefaultFlagMarker = "Spdif";   // Ac3Spdif_new, Eac3Spdif, TrueHDSpdif, ...
         private const int DebounceMs = 500;          // PotPlayer writes many values in one go at exit
         private const int RetryMs = 5000;            // only used when a running PotPlayer cannot be waited on
 
@@ -42,6 +42,8 @@ namespace HTPCAVRVolume
         private readonly string _statePath;
         private readonly string _settingsKey;        // under HKEY_CURRENT_USER
         private readonly string _processName;
+        private readonly string _flagMarker;         // substring that marks a pass-through flag value
+        private readonly string _label;              // log prefix: "PotPlayer", "LAV Audio"
 
         private readonly object _lock = new object();
         private readonly Timer _timer;
@@ -59,8 +61,11 @@ namespace HTPCAVRVolume
         private Dictionary<string, int> _profile = new Dictionary<string, int>();
 
         public PotPlayerPassthrough(Func<bool?> avrActive, Action<string> log, string statePath,
-            string settingsKey = DefaultSettingsKey, string processName = DefaultProcessName)
+            string settingsKey = DefaultSettingsKey, string processName = DefaultProcessName,
+            string flagMarker = DefaultFlagMarker, string label = "PotPlayer")
         {
+            _flagMarker = flagMarker;
+            _label = label;
             _avrActive = avrActive;
             _log = log ?? (_ => { });
             _statePath = statePath;
@@ -123,7 +128,7 @@ namespace HTPCAVRVolume
                 }
                 catch (Exception ex)
                 {
-                    _log("PotPlayer pass-through sync failed: " + ex.Message);
+                    _log(_label + " pass-through sync failed: " + ex.Message);
                 }
             }
         }
@@ -142,15 +147,15 @@ namespace HTPCAVRVolume
                     _flagsHoldProfile = true;
                     SaveState();
                     _log(_profile.Count > 0
-                        ? "PotPlayer pass-through ON (" + Names(_profile) + ") - AVR is the default output"
-                        : "PotPlayer pass-through: no profile learned yet - enable pass-through in PotPlayer while on the AVR");
+                        ? _label + " pass-through ON (" + Names(_profile) + ") - AVR is the default output"
+                        : _label + " pass-through: no profile learned yet - enable pass-through in PotPlayer while on the AVR");
                 }
                 else if (!SameFlags(now, _profile))
                 {
                     // Pass-through was changed in PotPlayer while on the AVR: that is the new profile.
                     _profile = now;
                     SaveState();
-                    _log("PotPlayer pass-through profile learned: " + (now.Count > 0 ? Names(now) : "(none)"));
+                    _log(_label + " pass-through profile learned: " + (now.Count > 0 ? Names(now) : "(none)"));
                 }
             }
             else if (_flagsHoldProfile || now.Count > 0)
@@ -159,7 +164,7 @@ namespace HTPCAVRVolume
                     key.SetValue(name, 0, RegistryValueKind.DWord);
                 _flagsHoldProfile = false;
                 SaveState();
-                _log("PotPlayer pass-through OFF - default output is not the AVR");
+                _log(_label + " pass-through OFF - default output is not the AVR");
             }
         }
 
@@ -251,7 +256,7 @@ namespace HTPCAVRVolume
             }
             catch (Exception ex)
             {
-                _log("PotPlayer settings watcher stopped: " + ex.Message);
+                _log(_label + " settings watcher stopped: " + ex.Message);
             }
             finally
             {
@@ -263,12 +268,12 @@ namespace HTPCAVRVolume
 
         // name -> value for every non-zero pass-through flag. PotPlayer omits values that are at
         // their default, so a missing flag and a 0 flag mean the same thing: decode.
-        private static Dictionary<string, int> ReadFlags(RegistryKey key)
+        private Dictionary<string, int> ReadFlags(RegistryKey key)
         {
             var flags = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (string name in key.GetValueNames())
             {
-                if (name.IndexOf(FlagMarker, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                if (name.IndexOf(_flagMarker, StringComparison.OrdinalIgnoreCase) < 0) continue;
                 if (key.GetValueKind(name) != RegistryValueKind.DWord) continue;
                 int value = (int)key.GetValue(name, 0);
                 if (value != 0) flags[name] = value;
@@ -313,7 +318,7 @@ namespace HTPCAVRVolume
                         {
                             string[] nv = item.Split(':');
                             if (nv.Length == 2 && int.TryParse(nv[1], out int n) && n != 0 &&
-                                nv[0].IndexOf(FlagMarker, StringComparison.OrdinalIgnoreCase) >= 0)
+                                nv[0].IndexOf(_flagMarker, StringComparison.OrdinalIgnoreCase) >= 0)
                                 profile[nv[0].Trim()] = n;
                         }
                     }
@@ -327,14 +332,14 @@ namespace HTPCAVRVolume
             }
             catch (Exception ex)
             {
-                _log("PotPlayer pass-through state unreadable, starting over: " + ex.Message);
+                _log(_label + " pass-through state unreadable, starting over: " + ex.Message);
             }
 
             // First run: whatever is set in PotPlayer right now is the AVR profile.
             _profile = flagsNow;
             _flagsHoldProfile = true;
             SaveState();
-            _log("PotPlayer pass-through sync: initial profile " + (flagsNow.Count > 0 ? Names(flagsNow) : "(none)"));
+            _log(_label + " pass-through sync: initial profile " + (flagsNow.Count > 0 ? Names(flagsNow) : "(none)"));
         }
 
         private void SaveState()
@@ -349,7 +354,7 @@ namespace HTPCAVRVolume
             }
             catch (Exception ex)
             {
-                _log("PotPlayer pass-through state not saved: " + ex.Message);
+                _log(_label + " pass-through state not saved: " + ex.Message);
             }
         }
 

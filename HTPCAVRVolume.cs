@@ -28,6 +28,7 @@ namespace HTPCAVRVolume
         private AudioKeepAlive _keepAlive;
         private string _avrAudioDeviceId;   // resolved device ID for the AVR audio endpoint
         private PotPlayerPassthrough _potPlayerSync;
+        private PotPlayerPassthrough _lavSync;   // LAV Audio, which PotPlayer uses for codecs set to "System Default"
         private GameAudioFormat _gameAudio;
         private ToolStripMenuItem _miSurround;
         private string _audioStatus = "";
@@ -375,6 +376,7 @@ namespace HTPCAVRVolume
 
                 StartKeepAliveIfEnabled();
                 _potPlayerSync?.RequestSync();
+                _lavSync?.RequestSync();
                 _gameAudio?.RequestSync();
                 Logger.Log("OnAVRBecameActive: done");
             }
@@ -393,6 +395,7 @@ namespace HTPCAVRVolume
                 StopKeepAlive();
                 UpdateAudioStatus("Inactive (hotkeys paused)");
                 _potPlayerSync?.RequestSync();
+                _lavSync?.RequestSync();
                 _gameAudio?.RequestSync();
                 Logger.Log("OnAVRBecameInactive: done");
             }
@@ -449,14 +452,25 @@ namespace HTPCAVRVolume
                     string statePath = Path.Combine(Path.GetDirectoryName(_configPath), "HTPCAVRVolumePotPlayer.txt");
                     _potPlayerSync = new PotPlayerPassthrough(IsAVROutputActive, AppendLog, statePath);
                 }
+                if (_lavSync == null)
+                {
+                    // PotPlayer hands codecs set to "System Default" (Filter Control -> Audio Decoder) to the
+                    // standalone LAV Audio Decoder, which bit-streams by its own global switches.
+                    string lavState = Path.Combine(Path.GetDirectoryName(_configPath), "HTPCAVRVolumeLAV.txt");
+                    _lavSync = new PotPlayerPassthrough(IsAVROutputActive, AppendLog, lavState,
+                        @"Software\LAV\Audio", PotPlayerPassthrough.DefaultProcessName, "Bitstreaming", "LAV Audio");
+                }
                 if (_audioMonitor == null)
                     AppendLog("PotPlayer pass-through sync needs the AVR audio device: click Save while the AVR is the default output");
                 _potPlayerSync.SetEnabled(true);
                 _potPlayerSync.RequestSync();
+                _lavSync.SetEnabled(true);
+                _lavSync.RequestSync();
             }
             else
             {
                 _potPlayerSync?.SetEnabled(false);
+                _lavSync?.SetEnabled(false);
             }
         }
 
@@ -746,6 +760,7 @@ namespace HTPCAVRVolume
         {
             _tvMonitor?.Dispose();
             _potPlayerSync?.Dispose();
+            _lavSync?.Dispose();
             _gameAudio?.Dispose();
             _audioMonitor?.Dispose();
             (_AVR as IDisposable)?.Dispose();
