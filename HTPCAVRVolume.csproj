@@ -79,6 +79,7 @@
     <Compile Include="AudioKeepAlive.cs" />
     <Compile Include="PotPlayerPassthrough.cs" />
     <Compile Include="GameAudioFormat.cs" />
+    <Compile Include="BacklightController.cs" />
     <Compile Include="VolumeOSD.cs" />
     <Compile Include="KeyboardHook.cs" />
     <Compile Include="Program.cs" />

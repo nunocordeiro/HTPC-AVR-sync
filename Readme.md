@@ -17,6 +17,7 @@ When you use audio bit-streaming (Dolby TrueHD, DTS-HD, Atmos, etc.), Windows' o
 - **Keep audio device alive** — optional checkbox opens a silent background audio stream on the AVR endpoint, preventing Windows from power-gating the driver between playback sessions; exclusive-mode apps (bit-streaming players) are detected and the stream yields automatically, then re-opens when the app is done
 - **PotPlayer pass-through sync** — optional checkbox (off by default): PotPlayer bit-streams to the AVR but decodes to PCM on headphones or any other output, so a Dolby/DTS bitstream never reaches a device that cannot decode it. See [PotPlayer pass-through sync](#potplayer-pass-through-sync)
 - **Stereo desktop, surround games** — optional checkbox (off by default): the AVR output is 2-channel on the desktop, so the AVR's own upmixer (Dolby Surround, Neural:X) handles browsers, music and stereo videos, and switches to 7.1 (or Dolby Atmos for Home Theater) while a Steam game runs. See [Stereo desktop, surround games](#stereo-desktop-surround-games)
+- **TV backlight (HyperHDR + WLED)** — optional checkbox (off by default): toggles local HyperHDR capture/LED output and a WLED LED strip from the tray menu, turns both off automatically when the TV powers off, and turns them on when PotPlayer starts while the TV is on after sunset. See [TV backlight (HyperHDR + WLED)](#tv-backlight-hyperhdr--wled)
 - **Graceful error handling** — failed commands are logged in the UI; a tray alert only fires after 30 seconds of continuous failures
 
 ## Supported AVRs
@@ -71,6 +72,35 @@ An AVR can only upmix what arrives as 2-channel. If Windows is set to 7.1 (or Do
 - **Manual override for everything else** (non-Steam games, a film whose multichannel track the player decodes to PCM): right-click the tray icon → **Surround now (non-Steam game, DTS film)**. While ticked, the AVR output stays in the game format whenever the AVR is the default output. It is not saved, and it clears itself when the TV turns off, so the desktop is back to 2-channel the next time.
 - Un-ticking the option leaves the format as it is.
 
+## TV backlight (HyperHDR + WLED)
+
+Optional ambient backlight control for an HTPC running [HyperHDR](https://github.com/awawa-dev/HyperHDR) with a [WLED](https://kno.wled.ge/) LED strip behind the TV. Everything runs locally on the HTPC with no external hub or cloud dependency.
+
+### Setup
+
+1. Install and configure HyperHDR on the HTPC (default local JSON-RPC endpoint `http://127.0.0.1:8090`, no local auth required for `componentstate`) and point it at your WLED controller.
+2. Open HTPC-AVR-sync, tick **TV backlight (HyperHDR + WLED)**, enter your WLED controller's IP address in **WLED IP**, and click **Save**.
+3. Hover over the checkbox or IP field for a quick in-app summary.
+
+### Behaviour
+
+All three triggers use the same on/off path: turning **off** disables HyperHDR's `LEDDEVICE` and `SYSTEMGRABBER` components (stopping desktop capture and UDP frames) and then sends `on: false` to WLED; turning **on** powers WLED on (clearing any live override) and enables HyperHDR's `ALL`, `SYSTEMGRABBER`, and `LEDDEVICE` components.
+
+- **Manual toggle** — right-click the tray icon → **TV Backlight** (or click **Lights On/Off** in the main window). The tray item shows a checkmark while on.
+- **TV turns off** — turns HyperHDR and WLED off automatically (requires **TV IP** to be configured).
+- **PotPlayer starts after sunset** — when `PotPlayerMini64` launches while the TV is on and it is dark, the backlight turns on automatically and stays on until you turn it off manually or the TV powers off.
+
+### Optional config overrides (`HTPCAVRVolumeConfig.txt`)
+
+Out of the box, dark hours default to **18:30–07:00** local time. You can refine the behaviour by adding any of these optional lines to `HTPCAVRVolumeConfig.txt` (preserved across **Save**):
+
+| Key | Default | Description |
+|---|---|---|
+| `BacklightLocation` | *(none)* | `latitude,longitude` in decimal degrees (e.g. `41.15,-8.63`). When set with `BacklightSchedule=sunset`, dark hours are computed offline from real solar elevation (sunset to sunrise, auto-adjusting across seasons). |
+| `BacklightSchedule` | `sunset` | `sunset` (real sunset→sunrise if `BacklightLocation` is set, otherwise `18:30-07:00`), a custom fixed window `HH:mm-HH:mm` (e.g. `19:00-06:30`), or `always`. |
+| `HyperHDRUrl` | `http://127.0.0.1:8090` | Local HyperHDR web/JSON-RPC base URL if you changed HyperHDR's port. |
+| `BacklightProcess` | `PotPlayerMini64` | Process name (without `.exe`) that triggers auto-on after sunset (e.g. `mpc-hc64` or `mpv`). |
+
 ## Adding a new AVR
 
 1. Create `AVRDevices/<Name>Device.cs` implementing `IAVRDevice`
@@ -115,4 +145,5 @@ The following was built on top of that foundation:
 - **Main Zone power sync & state tracking** (v3.5) — Denon/Marantz power sync now tracks Main Zone power state (`ZMON` / `ZMOFF` / `PWSTANDBY`) and skips redundant PowerOn/PowerOff commands when the AVR is already in the target state (checked both immediately and after the 2-second TV-wake delay). Also switches from system-wide `PWON`/`PWSTANDBY` to Main Zone `ZMON`/`ZMOFF`, so TV wake-up no longer turns on Zone 2 or forces an HDMI re-handshake when Main Zone is already on
 - **Stereo desktop, surround games** (v3.6, opt-in) — the AVR output is 2-channel PCM on the desktop, so the AVR's own upmixer handles stereo sources, and 7.1 PCM (or Dolby Atmos for Home Theater) while a Steam game runs and the AVR is the default output; event-driven (Steam's `RunningAppID` registry value), headphones untouched; a tray-menu **Surround now** override covers non-Steam games and decoded multichannel films (cleared when the TV turns off)
 - **LAV Audio pass-through sync** (v3.8) — the PotPlayer pass-through option also switches LAV Audio's bit-streaming (used for codecs PotPlayer hands to *System Default*), so headphones get PCM there too
+- **TV backlight (HyperHDR + WLED)** (v3.9, opt-in) — local control of HyperHDR capture/LED output and a WLED strip: tray-menu toggle, automatic shut-off when the TV powers off, and automatic turn-on when PotPlayer starts while the TV is on after sunset (offline solar calculation via optional `BacklightLocation=lat,lon` or configurable dark window)
 - **Log rotation and trimming** — the log file is rotated to a `.bak` on startup if it exceeds 200 KB; a mid-session trim kicks in every 500 log writes and keeps only the most recent 1,000 lines if the file grows past 500 KB, so the log never grows unbounded even during weeks-long sessions

@@ -30,7 +30,14 @@ namespace HTPCAVRVolume
         private PotPlayerPassthrough _potPlayerSync;
         private PotPlayerPassthrough _lavSync;   // LAV Audio, which PotPlayer uses for codecs set to "System Default"
         private GameAudioFormat _gameAudio;
+        private BacklightController _backlight;
+        private string _hyperHdrUrl;
+        private string _backlightSchedule;
+        private string _backlightLocation;
+        private string _backlightProcess;
         private ToolStripMenuItem _miSurround;
+        private ToolStripMenuItem _miBacklight;
+        private ToolTip _toolTip;
         private string _audioStatus = "";
         private bool _loadingConfig;
 
@@ -44,20 +51,44 @@ namespace HTPCAVRVolume
             Text = $"HTPC-AVR-sync v{version}";
 
             _volumeOSD = new VolumeOSD();
+            SetupTooltips();
             BuildTrayMenu();
         }
 
-        // Right-click menu on the tray icon. The manual surround override lives here because the app
-        // normally sits minimised in the tray.
+        private void SetupTooltips()
+        {
+            _toolTip = new ToolTip { AutoPopDelay = 12000, InitialDelay = 400, ReshowDelay = 200 };
+            const string backlightTip =
+                "Controls local HyperHDR (localhost:8090) and a WLED LED strip.\n" +
+                "- Right-click the tray icon to toggle on/off\n" +
+                "- Turns off automatically when the TV powers off\n" +
+                "- Turns on when PotPlayer starts while the TV is on after sunset";
+            _toolTip.SetToolTip(chkBacklight, backlightTip);
+            _toolTip.SetToolTip(lblWledIP, "IP address of your WLED controller (e.g. 192.168.1.50). Click Save to apply.");
+            _toolTip.SetToolTip(tbWledIP, "IP address of your WLED controller (e.g. 192.168.1.50). Click Save to apply.");
+            _toolTip.SetToolTip(btnBacklightToggle, "Toggle HyperHDR capture/output and WLED strip power now.");
+        }
+
+        // Right-click menu on the tray icon. The manual surround and backlight overrides live here
+        // because the app normally sits minimised in the tray.
         private void BuildTrayMenu()
         {
             var menu = new ContextMenuStrip();
+            _miBacklight = new ToolStripMenuItem("TV Backlight");
+            _miBacklight.Click += (s, e) => ToggleBacklight("tray menu");
+            menu.Items.Add(_miBacklight);
             _miSurround = new ToolStripMenuItem("Surround now (non-Steam game, DTS film)") { CheckOnClick = true };
             _miSurround.CheckedChanged += (s, e) => SetSurroundOverride(_miSurround.Checked);
             menu.Items.Add(_miSurround);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("Open", null, (s, e) => { Show(); WindowState = FormWindowState.Normal; });
-            menu.Opening += (s, e) => { _miSurround.Enabled = _gameAudio != null && chkGameAudio.Checked; };
+            menu.Opening += (s, e) =>
+            {
+                bool blReady = _backlight != null && chkBacklight.Checked;
+                _miBacklight.Enabled = blReady;
+                _miBacklight.Checked = blReady && _backlight.IsOn;
+                _miSurround.Enabled = _gameAudio != null && chkGameAudio.Checked;
+            };
             notifyIcon.ContextMenuStrip = menu;
         }
 
@@ -167,6 +198,12 @@ namespace HTPCAVRVolume
                 bool keepAlive = false;
                 bool potPlayerSync = false;
                 bool gameAudio = false;
+                bool backlightEnabled = false;
+                string wledIp = null;
+                _hyperHdrUrl = null;
+                _backlightSchedule = null;
+                _backlightLocation = null;
+                _backlightProcess = null;
                 for (int i = 1; i < lines.Length; i++)
                 {
                     int eq = lines[i].IndexOf('=');
@@ -184,18 +221,27 @@ namespace HTPCAVRVolume
                     if (key == "KeepAlive") keepAlive = val == "1";
                     if (key == "PotPlayerSync") potPlayerSync = val == "1";
                     if (key == "GameAudioSwitch") gameAudio = val == "1";
+                    if (key == "BacklightEnabled") backlightEnabled = val == "1";
+                    if (key == "WledIP") wledIp = val;
+                    if (key == "HyperHDRUrl") _hyperHdrUrl = val;
+                    if (key == "BacklightSchedule") _backlightSchedule = val;
+                    if (key == "BacklightLocation") _backlightLocation = val;
+                    if (key == "BacklightProcess") _backlightProcess = val;
                 }
 
                 if (tvIp != null) tbTVIP.Text = tvIp;
+                tbWledIP.Text = wledIp ?? "";
                 chkKeepAlive.Checked = keepAlive;
                 _loadingConfig = true;
                 chkPotPlayerSync.Checked = potPlayerSync;
                 chkGameAudio.Checked = gameAudio;
+                chkBacklight.Checked = backlightEnabled;
                 _loadingConfig = false;
                 StartAudioMonitoring(audioDeviceId, audioDeviceName);
                 ApplyPotPlayerSync();
                 ApplyGameAudio();
                 StartTVMonitoring(tvIp);
+                ApplyBacklight();
                 return true;
             }
             catch { return false; }
@@ -251,6 +297,7 @@ namespace HTPCAVRVolume
         {
             UpdateTVStatus("Off / Standby");
             ClearSurroundOverride();
+            _backlight?.TurnOff("TV turned off");
             var avr = _AVR;
             if (avr == null) return;
 
@@ -504,6 +551,72 @@ namespace HTPCAVRVolume
             }
         }
 
+        // -- TV backlight (opt-in): HyperHDR + WLED control --
+
+        private void ChkBacklight_CheckedChanged(object sender, EventArgs e)
+        {
+            UpdateBacklightControls();
+            if (_loadingConfig) return;
+            SetConfigValue("BacklightEnabled", chkBacklight.Checked ? "1" : "0");
+            ApplyBacklight();
+        }
+
+        private void BtnBacklightToggle_Click(object sender, EventArgs e)
+        {
+            ToggleBacklight("window button");
+        }
+
+        private void ToggleBacklight(string source)
+        {
+            if (_backlight == null || !chkBacklight.Checked) return;
+            _backlight.Toggle(source);
+        }
+
+        private void UpdateBacklightControls()
+        {
+            bool enabled = chkBacklight.Checked;
+            tbWledIP.Enabled = enabled;
+            btnBacklightToggle.Enabled = enabled && _backlight != null;
+            if (btnBacklightToggle.Enabled)
+                btnBacklightToggle.Text = _backlight.IsOn ? "Lights Off" : "Lights On";
+            else
+                btnBacklightToggle.Text = "Lights On/Off";
+        }
+
+        private void ApplyBacklight()
+        {
+            _backlight?.Dispose();
+            _backlight = null;
+
+            if (chkBacklight.Checked)
+            {
+                string wledIp = tbWledIP.Text.Trim();
+                if (string.IsNullOrWhiteSpace(wledIp))
+                {
+                    AppendLog("TV backlight enabled - enter WLED IP and click Save");
+                }
+                else
+                {
+                    _backlight = new BacklightController(
+                        wledIp,
+                        _hyperHdrUrl,
+                        _backlightSchedule,
+                        _backlightLocation,
+                        _backlightProcess,
+                        () => _tvMonitor == null || _tvMonitor.IsTVOn,
+                        AppendLog,
+                        isOn =>
+                        {
+                            if (IsHandleCreated && !IsDisposed)
+                                BeginInvoke((Action)(() => UpdateBacklightControls()));
+                        });
+                    _backlight.Start();
+                }
+            }
+
+            UpdateBacklightControls();
+        }
+
         // Reuses the default-endpoint tracking that pauses the hotkeys. null = cannot tell
         // (no AVR audio device saved, or no output device at all): leave PotPlayer alone.
         private bool? IsAVROutputActive()
@@ -655,7 +768,17 @@ namespace HTPCAVRVolume
                     + "\r\nTVIP=" + tbTVIP.Text.Trim()
                     + "\r\nKeepAlive=" + (chkKeepAlive.Checked ? "1" : "0")
                     + "\r\nPotPlayerSync=" + (chkPotPlayerSync.Checked ? "1" : "0")
-                    + "\r\nGameAudioSwitch=" + (chkGameAudio.Checked ? "1" : "0");
+                    + "\r\nGameAudioSwitch=" + (chkGameAudio.Checked ? "1" : "0")
+                    + "\r\nBacklightEnabled=" + (chkBacklight.Checked ? "1" : "0")
+                    + "\r\nWledIP=" + tbWledIP.Text.Trim();
+                if (!string.IsNullOrWhiteSpace(_hyperHdrUrl))
+                    configText += "\r\nHyperHDRUrl=" + _hyperHdrUrl.Trim();
+                if (!string.IsNullOrWhiteSpace(_backlightSchedule))
+                    configText += "\r\nBacklightSchedule=" + _backlightSchedule.Trim();
+                if (!string.IsNullOrWhiteSpace(_backlightLocation))
+                    configText += "\r\nBacklightLocation=" + _backlightLocation.Trim();
+                if (!string.IsNullOrWhiteSpace(_backlightProcess))
+                    configText += "\r\nBacklightProcess=" + _backlightProcess.Trim();
                 File.WriteAllText(_configPath, configText);
                 Logger.Log($"Saved audio device: {audioVal}");
                 LoadDevice();
@@ -759,12 +882,14 @@ namespace HTPCAVRVolume
         private void HTPCAVRVolume_FormClosed(object sender, FormClosedEventArgs e)
         {
             _tvMonitor?.Dispose();
+            _backlight?.Dispose();
             _potPlayerSync?.Dispose();
             _lavSync?.Dispose();
             _gameAudio?.Dispose();
             _audioMonitor?.Dispose();
             (_AVR as IDisposable)?.Dispose();
             _volumeOSD?.Dispose();
+            _toolTip?.Dispose();
             StopKeepAlive();
             UnregisterHotkeys();
         }

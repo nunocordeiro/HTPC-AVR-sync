@@ -46,6 +46,10 @@
             this.lblTVIP = new System.Windows.Forms.Label();
             this.tbTVIP = new System.Windows.Forms.TextBox();
             this.lblTVStatus = new System.Windows.Forms.Label();
+            this.chkBacklight = new System.Windows.Forms.CheckBox();
+            this.lblWledIP = new System.Windows.Forms.Label();
+            this.tbWledIP = new System.Windows.Forms.TextBox();
+            this.btnBacklightToggle = new System.Windows.Forms.Button();
             this.btnAVROn = new System.Windows.Forms.Button();
             this.btnAVROff = new System.Windows.Forms.Button();
             this.rtbLog = new System.Windows.Forms.RichTextBox();
@@ -216,9 +220,48 @@
             this.lblTVStatus.TabIndex = 13;
             this.lblTVStatus.Text = "TV: Not configured";
             //
+            // chkBacklight
+            //
+            this.chkBacklight.AutoSize = true;
+            this.chkBacklight.Location = new System.Drawing.Point(12, 248);
+            this.chkBacklight.Name = "chkBacklight";
+            this.chkBacklight.Size = new System.Drawing.Size(210, 17);
+            this.chkBacklight.TabIndex = 20;
+            this.chkBacklight.Text = "TV backlight (HyperHDR + WLED)";
+            this.chkBacklight.UseVisualStyleBackColor = true;
+            this.chkBacklight.CheckedChanged += new System.EventHandler(this.ChkBacklight_CheckedChanged);
+            //
+            // lblWledIP
+            //
+            this.lblWledIP.AutoSize = true;
+            this.lblWledIP.Location = new System.Drawing.Point(12, 272);
+            this.lblWledIP.Name = "lblWledIP";
+            this.lblWledIP.Size = new System.Drawing.Size(53, 13);
+            this.lblWledIP.TabIndex = 21;
+            this.lblWledIP.Text = "WLED IP:";
+            //
+            // tbWledIP
+            //
+            this.tbWledIP.Enabled = false;
+            this.tbWledIP.Location = new System.Drawing.Point(68, 269);
+            this.tbWledIP.Name = "tbWledIP";
+            this.tbWledIP.Size = new System.Drawing.Size(125, 20);
+            this.tbWledIP.TabIndex = 22;
+            //
+            // btnBacklightToggle
+            //
+            this.btnBacklightToggle.Enabled = false;
+            this.btnBacklightToggle.Location = new System.Drawing.Point(199, 267);
+            this.btnBacklightToggle.Name = "btnBacklightToggle";
+            this.btnBacklightToggle.Size = new System.Drawing.Size(88, 23);
+            this.btnBacklightToggle.TabIndex = 23;
+            this.btnBacklightToggle.Text = "Lights On/Off";
+            this.btnBacklightToggle.UseVisualStyleBackColor = true;
+            this.btnBacklightToggle.Click += new System.EventHandler(this.BtnBacklightToggle_Click);
+            //
             // btnAVROn
             //
-            this.btnAVROn.Location = new System.Drawing.Point(12, 248);
+            this.btnAVROn.Location = new System.Drawing.Point(12, 298);
             this.btnAVROn.Name = "btnAVROn";
             this.btnAVROn.Size = new System.Drawing.Size(80, 25);
             this.btnAVROn.TabIndex = 14;
@@ -228,7 +271,7 @@
             //
             // btnAVROff
             //
-            this.btnAVROff.Location = new System.Drawing.Point(100, 248);
+            this.btnAVROff.Location = new System.Drawing.Point(100, 298);
             this.btnAVROff.Name = "btnAVROff";
             this.btnAVROff.Size = new System.Drawing.Size(80, 25);
             this.btnAVROff.TabIndex = 15;
@@ -238,7 +281,7 @@
             //
             // rtbLog
             //
-            this.rtbLog.Location = new System.Drawing.Point(12, 280);
+            this.rtbLog.Location = new System.Drawing.Point(12, 330);
             this.rtbLog.Name = "rtbLog";
             this.rtbLog.ReadOnly = true;
             this.rtbLog.ScrollBars = System.Windows.Forms.RichTextBoxScrollBars.Vertical;
@@ -251,10 +294,14 @@
             //
             // HTPCAVRVolume
             //
-            this.ClientSize = new System.Drawing.Size(294, 355);
+            this.ClientSize = new System.Drawing.Size(294, 405);
             this.Controls.Add(this.rtbLog);
             this.Controls.Add(this.btnAVROff);
             this.Controls.Add(this.btnAVROn);
+            this.Controls.Add(this.btnBacklightToggle);
+            this.Controls.Add(this.tbWledIP);
+            this.Controls.Add(this.lblWledIP);
+            this.Controls.Add(this.chkBacklight);
             this.Controls.Add(this.lblTVStatus);
             this.Controls.Add(this.tbTVIP);
             this.Controls.Add(this.lblTVIP);
@@ -304,6 +351,10 @@
         private System.Windows.Forms.Label lblTVIP;
         private System.Windows.Forms.TextBox tbTVIP;
         private System.Windows.Forms.Label lblTVStatus;
+        private System.Windows.Forms.CheckBox chkBacklight;
+        private System.Windows.Forms.Label lblWledIP;
+        private System.Windows.Forms.TextBox tbWledIP;
+        private System.Windows.Forms.Button btnBacklightToggle;
         private System.Windows.Forms.Button btnAVROn;
         private System.Windows.Forms.Button btnAVROff;
         private System.Windows.Forms.RichTextBox rtbLog;
